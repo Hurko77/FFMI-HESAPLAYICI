@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>FFMI Hesaplayıcı</title>
+  <style>
+    :root{font-family:Inter,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial;margin:0;padding:0}
+    body{display:flex;align-items:center;justify-content:center;min-height:100vh;background:linear-gradient(180deg,#0f172a,#071020);color:#e6eef8}
+    .card{width:100%;max-width:720px;background:linear-gradient(180deg,rgba(255,255,255,0.03),rgba(255,255,255,0.02));border-radius:14px;padding:22px;box-shadow:0 8px 30px rgba(2,6,23,0.7)}
+    h1{font-size:20px;margin:0 0 10px}
+    p.lead{margin:0 0 18px;color:#bcd2f4}
+    .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+    label{display:block;font-size:13px;margin-bottom:6px;color:#cfe0ff}
+    input[type="number"], select{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:rgba(255,255,255,0.02);color:inherit;font-size:14px}
+    .full{grid-column:1/-1}
+    button{appearance:none;border:0;padding:10px 14px;border-radius:10px;background:#1e90ff;color:white;font-weight:600;cursor:pointer}
+    .result{margin-top:16px;padding:14px;border-radius:10px;background:linear-gradient(90deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));border:1px solid rgba(255,255,255,0.03)}
+    .row{display:flex;gap:10px;align-items:center}
+    small.hint{color:#98b7e6}
+    .badge{display:inline-block;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,0.03);font-weight:600}
+    footer{margin-top:12px;color:#9fb8ea;font-size:13px}
+    @media (max-width:640px){.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <main class="card" role="main">
+    <h1>FFMI Hesaplayıcı</h1>
+    <p class="lead">Vücut ağırlığı, boy ve vücut yağ oranına göre <strong>FFMI (Fat-Free Mass Index)</strong> hesaplar. Alternatif olarak doğrudan yağsız kitle (lean mass) da girebilirsiniz.</p>
+
+    <div class="grid">
+      <div>
+        <label for="weight">Kilo (kg)</label>
+        <input id="weight" type="number" min="1" step="0.1" value="75" />
+      </div>
+      <div>
+        <label for="height">Boy (cm)</label>
+        <input id="height" type="number" min="50" step="0.1" value="180" />
+      </div>
+
+      <div>
+        <label for="bf">Vücut yağ oranı (%) <small class="hint">(opsiyonel - ya da aşağıya yağsız kitle girin)</small></label>
+        <input id="bf" type="number" min="0" max="100" step="0.1" placeholder="Ör: 12" />
+      </div>
+      <div>
+        <label for="lean">Yağsız kitle (kg) <small class="hint">(opsiyonel - BF bilinmiyorsa girin)</small></label>
+        <input id="lean" type="number" min="1" step="0.01" placeholder="Ör: 66" />
+      </div>
+
+      <div class="full">
+        <label for="units">Sonuç Tipi</label>
+        <select id="units">
+          <option value="both">FFMI ve Ayarlanmış FFMI (1.8 m'e normalize)</option>
+          <option value="ffmi">Sadece FFMI</option>
+          <option value="adj">Sadece Ayarlanmış FFMI</option>
+        </select>
+      </div>
+
+      <div class="full row" style="justify-content:space-between">
+        <div style="display:flex;gap:8px;align-items:center">
+          <button id="calc">Hesapla</button>
+          <button id="reset" style="background:#334155">Sıfırla</button>
+        </div>
+        <div class="badge">Formül: FFMI = (Yağsız Kitle kg) / (Boy m)^2</div>
+      </div>
+    </div>
+
+    <div id="out" class="result" aria-live="polite" hidden>
+      <div id="values"></div>
+      <div id="interpret"></div>
+      <footer>Not: Hesaplayıcı eğitim/öğrenme amaçlıdır. Kesin tıbbi/diagnostik değerlendirme yerine geçmez.</footer>
+    </div>
+  </main>
+
+  <script>
+    const weightEl = document.getElementById('weight');
+    const heightEl = document.getElementById('height');
+    const bfEl = document.getElementById('bf');
+    const leanEl = document.getElementById('lean');
+    const calcBtn = document.getElementById('calc');
+    const resetBtn = document.getElementById('reset');
+    const out = document.getElementById('out');
+    const valuesDiv = document.getElementById('values');
+    const interpretDiv = document.getElementById('interpret');
+    const units = document.getElementById('units');
+
+    function numberFix(n,dec=2){return Number.parseFloat(n).toFixed(dec)}
+
+    function calcFFMI({weight,height,bf,lean}){
+      const h_m = height/100;
+      let leanMass;
+      if(!isNaN(lean) && lean>0){
+        leanMass = lean;
+      } else if(!isNaN(bf) && bf>=0 && bf<=100){
+        leanMass = weight * (1 - bf/100);
+      } else {
+        return {error: 'Vücut yağı (%) veya yağsız kitle (kg) alanlarından en az birini doldurun.'};
+      }
+      const ffmi = leanMass / (h_m*h_m);
+      // Ayarlanmış FFMI (normalize to 1.8 m), yaygın kullanılan düzeltme katsayısı 6.1
+      const adjFFMI = ffmi + 6.1 * (1.8 - h_m);
+      return {leanMass,ffmi,adjFFMI};
+    }
+
+    function interpret(ffmi){
+      // Basit yorum aralıkları (genel kabul gören kılavuzlar farklılık gösterebilir)
+      if(ffmi < 17) return 'Düşük - kas miktarı ortalamanın altında.';
+      if(ffmi < 19) return 'Ortalama/Normal - amatör sporcu seviyesi.';
+      if(ffmi < 21) return 'İyi - düzenli antrenman sonucu güçlü kas kütlesi.';
+      if(ffmi < 23) return 'Çok iyi - gelişmiş kas kütlesi.';
+      return 'Elite - olağanüstü kas kütlesi (bazı durumlarda farmakolojik destek şüphesi olabilir).';
+    }
+
+    calcBtn.addEventListener('click', ()=>{
+      const weight = parseFloat(weightEl.value);
+      const height = parseFloat(heightEl.value);
+      const bf = parseFloat(bfEl.value);
+      const lean = parseFloat(leanEl.value);
+
+      if(isNaN(weight) || weight<=0 || isNaN(height) || height<=0){
+        alert('Lütfen geçerli kilo ve boy girin.');
+        return;
+      }
+
+      const res = calcFFMI({weight,height,bf,lean});
+      if(res.error){
+        alert(res.error);
+        return;
+      }
+
+      out.hidden = false;
+      const showFFMI = units.value === 'both' || units.value === 'ffmi';
+      const showAdj = units.value === 'both' || units.value === 'adj';
+
+      let html = `<p><strong>Yağsız kitle:</strong> ${numberFix(res.leanMass,2)} kg<br>
+                  <strong>Boy:</strong> ${numberFix(height/100,2)} m</p>`;
+      if(showFFMI){
+        html += `<p><strong>FFMI:</strong> ${numberFix(res.ffmi,2)}</p>`;
+      }
+      if(showAdj){
+        html += `<p><strong>Ayarlanmış FFMI (1.8m normalize):</strong> ${numberFix(res.adjFFMI,2)}</p>`;
+      }
+      valuesDiv.innerHTML = html;
+
+      // Yorum: temel olarak ayarlanmış değere göre yorum yap (daha adil)
+      const baseForInterpret = showAdj ? res.adjFFMI : res.ffmi;
+      interpretDiv.innerHTML = `<p><strong>Yorum:</strong> ${interpret(baseForInterpret)}</p>`;
+    });
+
+    resetBtn.addEventListener('click', ()=>{
+      weightEl.value = '75'; heightEl.value = '180'; bfEl.value = '';
+      leanEl.value = ''; units.value = 'both'; out.hidden = true; valuesDiv.innerHTML = ''; interpretDiv.innerHTML = '';
+    });
+  </script>
+</body>
+</html>
